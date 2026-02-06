@@ -1,0 +1,46 @@
+# Copy this to .github/workflows/notify-deploy.yml in the target repo.
+#
+# When a PR is merged, finds any linked issues (via "Fixes #N" in the PR body)
+# and posts a "Deployed" comment. This closes the status card loop in botparty.
+
+name: Notify deploy
+
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  notify:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Comment on linked issues
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Extract issue numbers from PR body ("Fixes #123", "Closes #456", etc.)
+          ISSUES=$(echo "$PR_BODY" | grep -oiP '(?:fixes|closes|resolves)\s+#\K\d+' | sort -u || true)
+
+          if [ -z "$ISSUES" ]; then
+            echo "No linked issues found in PR body."
+            exit 0
+          fi
+
+          for ISSUE in $ISSUES; do
+            echo "Commenting on issue #$ISSUE"
+            gh issue comment "$ISSUE" \
+              --repo "$REPO" \
+              --body "Deployed! PR #${PR_NUMBER} has been merged. The fix is live. 🚀"
+
+            # Also close the issue
+            gh issue close "$ISSUE" \
+              --repo "$REPO" \
+              --reason completed \
+              2>/dev/null || true
+          done
